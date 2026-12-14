@@ -794,6 +794,7 @@ document.querySelectorAll('.tab-btn').forEach(function (btn) {
     if (btn.dataset.tab === 'sync') renderSyncTab();
     if (btn.dataset.tab === 'sales') { updateSaleLive(); renderSalesTab(); }
     if (btn.dataset.tab === 'users') { renderUsersTab(); }
+    if (btn.dataset.tab === 'flavors') { renderFlavors(); }
   });
 });
 

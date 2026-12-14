@@ -86,6 +86,10 @@ function saveProduction() {
   const notes = notesRaw;
   const useBy = ($('logUseBy') ? ($('logUseBy').value || '').trim() : '');
 
+  // Remember which flavor menu item this batch was built from (template applied
+  // in the daily Production form). Empty when no flavor was chosen.
+  const chosenFlavor = $('prodFlavor') ? ($('prodFlavor').value || '') : '';
+
   const record = {
     id: isUpdate ? editId : uid(),
     date: date,
@@ -97,6 +101,7 @@ function saveProduction() {
     mixWeight: Math.round(mixWeight),
     expectedRolls: expectedRolls,
     notes: notes,
+    flavor: chosenFlavor || '',
     usage: Object.assign({}, usage),
     additionalCost: extra,
     capital: Math.round(capital),

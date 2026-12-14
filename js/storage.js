@@ -20,6 +20,7 @@ let state = {
   waste: [],       // [{ date, qty }] pieces scrapped
   priceHistory: [],// [{ date, name, old, new }]
   recipes: [],     // [{ name, usage }] reusable production formulas
+  flavors: [],     // [{ id, name, pricePerBag, usage: { ingName: qty }, createdAt, updatedAt }] sellable flavor menu / ingredient templates
   deletions: {},   // { '<collection>|<id>': ISO time } tombstone map, part of the synced state
   cash: { opening: 0, adjustments: [] }, // [{ id, date, amount, label }]
   draft: null,   // the LIVE production-form draft — synced to the cloud like any other field
@@ -94,6 +95,7 @@ function loadState() {
       if (parsed && Array.isArray(parsed.waste)) state.waste = parsed.waste;
       if (parsed && Array.isArray(parsed.priceHistory)) state.priceHistory = parsed.priceHistory;
       if (parsed && Array.isArray(parsed.recipes)) state.recipes = parsed.recipes;
+      if (parsed && Array.isArray(parsed.flavors)) state.flavors = parsed.flavors;
       if (parsed && parsed.cash && typeof parsed.cash === 'object') {
         state.cash = Object.assign({ opening: 0, adjustments: [] }, parsed.cash);
         if (!Array.isArray(state.cash.adjustments)) state.cash.adjustments = [];

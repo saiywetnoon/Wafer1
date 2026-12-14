@@ -21,6 +21,7 @@ function renderAll() {
   renderCash();
   if (typeof renderAdminRecipe === 'function') { try { renderAdminRecipe(); } catch (e) { /* admin panel best-effort */ } }
   if (typeof renderAdminCompare === 'function') { try { renderAdminCompare(); } catch (e) { /* admin panel best-effort */ } }
+  if (typeof renderFlavors === 'function') { try { renderFlavors(); } catch (e) { /* flavors tab best-effort */ } }
   updateUsageCosts();
   updateGoogleSyncStatus();
   const stEl = $('storageUsed');
