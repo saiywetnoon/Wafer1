@@ -585,7 +585,7 @@ function mergeRemoteIntoLocal(r) {
   // a FINISHED batch (pieces>0) always beats a PACKING/mix batch (pieces=0),
   // so a stale mix on another device can never downgrade real finished work.
   ['production', 'sales', 'customers', 'suppliers', 'purchases', 'payments',
-    'customerPayments', 'expenses', 'recurringExpenses', 'waste', 'priceHistory', 'recipes'].forEach(function (f) {
+    'customerPayments', 'expenses', 'recurringExpenses', 'waste', 'priceHistory', 'recipes', 'flavors'].forEach(function (f) {
     var winsFor = (f === 'production') ? productionRemoteWins : remoteWins;
     var merged = mergeRows(state[f] || [], r[f] || [], winsFor);
     if (JSON.stringify(merged) !== JSON.stringify(state[f] || [])) { state[f] = merged; changed = true; }
