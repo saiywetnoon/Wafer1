@@ -79,6 +79,14 @@ function refreshSaveButton() {
   if (!sb) return;
   const editEl = document.getElementById('editProdId');
   const editId = (editEl && editEl.value) || '';
+  const cancelBtn = $('cancelEditBtn');
+  if (cancelBtn) {
+    if (editId) {
+      cancelBtn.classList.remove('hidden');
+    } else {
+      cancelBtn.classList.add('hidden');
+    }
+  }
   let label;
   if (editId) {
     label = productionFormHasActuals() ? 'Update Production' : 'Update Mix — add real bags & pieces after packing';
@@ -95,6 +103,38 @@ function refreshSaveButton() {
     sb.innerHTML = '<i data-lucide="save" class="w-5 h-5"></i> ' + label;
     if (window.lucide) { try { safeIcons(); } catch (e) {} }
   }
+}
+
+/* Cancel editing a production batch — go back to "new batch" mode without saving. */
+function cancelEditProduction() {
+  const editEl = document.getElementById('editProdId');
+  if (editEl) editEl.value = '';
+  draftUsage = {};
+  draftTouched = false;
+  const dateEl = $('logDate');
+  if (dateEl) {
+    dateEl.dataset.flavor = '';
+    const sel = $('prodFlavor');
+    if (sel) sel.value = '';
+  }
+  // Clear the form inputs
+  state.prices.forEach(function (ing) {
+    const input = document.querySelector('.usage-input[data-name="' + ing.name + '"]');
+    if (input) input.value = 0;
+  });
+  $('additionalCost').value = 0;
+  $('logBagsProduced').value = '';
+  $('logPieces').value = '';
+  $('logLabor').value = '';
+  $('logWeightPerRoll').value = 0;
+  $('logNotes').value = '';
+  if ($('logUseBy')) $('logUseBy').value = '';
+  $('hourlyWage').value = state.settings.hourlyWage || 1500;
+  refreshSaveButton();
+  updateUsageCosts();
+  updateDraftHint();
+  renderUsageTable(true);
+  showToast('Edit cancelled — back to new batch.', 'info');
 }
 
 /* ---------- Production form population (never fights the user) ----------
@@ -199,15 +239,28 @@ function renderUsageTable(force) {
   const curDate = $('logDate') ? $('logDate').value : today();
   if (!force && populatedProductionDate === curDate) {
     updateUsageCosts();
+    renderCostArticleTable();
     return;
   }
   const tbody = $('usageTable');
   const usage = currentUsage();
-  tbody.innerHTML = state.prices.map(function (ing) {
+  const activeFlavor = $('prodFlavor') ? ($('prodFlavor').value || '') : '';
+  const flavors = state.flavors || [];
+  const flavorUsage = activeFlavor ? (flavors.find(function (f) { return f.name === activeFlavor; }) || {}).usage || {} : null;
+
+  // Hide zero-qty ingredients when a flavor is active (only show what this
+  // flavor actually uses). Add a toggle to reveal them all.
+  const showZeroEl = $('showZeroIng');
+  const hideZeros = activeFlavor && showZeroEl && !showZeroEl.checked;
+
+  const recipeIng = (state.prices || []).filter(function (ing) { return (ing.category || 'recipe') === 'recipe'; });
+  tbody.innerHTML = recipeIng.map(function (ing) {
     const qty = usage[ing.name] !== undefined ? usage[ing.name] : (defaultUsageMap()[ing.name] || 0);
+    // When a flavor is active, only this flavor's non-zero ingredients show.
+    if (hideZeros && flavorUsage && (flavorUsage[ing.name] || 0) <= 0) return '';
     const cost = ingredientCostSingle(ing, qty);
     const weight = Math.round(ingredientWeightGrams(ing, qty));
-    return '<tr class="border-b border-gray-800">' +
+    return '<tr class="border-b border-gray-800"' + (hideZeros && flavorUsage && (flavorUsage[ing.name] || 0) <= 0 ? ' style="display:none"' : '') + '>' +
       '<td class="py-1.5 pr-2 font-medium">' + esc(ing.name) + '</td>' +
       '<td class="py-1.5 pr-2"><input type="number" min="0" step="0.01" value="' + esc(qty) + '" data-name="' + esc(ing.name) + '" class="usage-input w-20 px-1.5 py-1 rounded border border-gray-700 bg-gray-800 text-xs text-right focus:outline-none focus:ring-1 focus:ring-amber-500"></td>' +
       '<td class="py-1.5 pr-2 text-gray-500">' + (ing.unit === 'g' ? 'g' : 'units') + '</td>' +
@@ -226,8 +279,89 @@ function renderUsageTable(force) {
     });
   });
   updateUsageCosts();
-wireResponsiveTables();
+  renderCostArticleTable();
+  wireResponsiveTables();
 }
+
+/* ---------- Production Cost Articles (electricity, packaging) ----------
+   These are NOT recipe ingredients — they are overhead costs. They are shown
+   in their own article and are always included in the daily production cost. */
+function renderCostArticleTable() {
+  const tbody = $('costArticleTable');
+  if (!tbody) return;
+  const usage = currentUsage();
+  const costIng = (state.prices || []).filter(function (ing) { return ing.category === 'cost'; });
+  tbody.innerHTML = costIng.map(function (ing) {
+    const qty = usage[ing.name] !== undefined ? usage[ing.name] : 0;
+    const cost = ingredientCostSingle(ing, qty);
+    return '<tr class="border-b border-gray-800 bg-gray-900/40">' +
+      '<td class="py-1.5 pr-2 font-medium text-amber-300">' + esc(ing.name) + '</td>' +
+      '<td class="py-1.5 pr-2"><input type="number" min="0" step="0.01" value="' + esc(qty) + '" data-name="' + esc(ing.name) + '" class="usage-input w-20 px-1.5 py-1 rounded border border-gray-700 bg-gray-800 text-xs text-right focus:outline-none focus:ring-1 focus:ring-amber-500"></td>' +
+      '<td class="py-1.5 pr-2 text-gray-500">' + (ing.unit === 'g' ? 'g' : 'units') + '</td>' +
+      '<td class="py-1.5 text-amber-400 font-semibold">' + fmtKs(cost) + '</td>' +
+      '</tr>';
+  }).join('');
+  // wire inputs
+  costIng.forEach(function (ing) {
+    var inp = document.querySelector('.usage-input[data-name="' + esc(ing.name) + '"]');
+    if (inp && !inp.dataset.costWired) {
+      inp.dataset.costWired = '1';
+      inp.addEventListener('input', function () {
+        const v = parseFloat(inp.value);
+        draftUsage[inp.dataset.name] = !isNaN(v) && v >= 0 ? v : 0;
+        updateUsageCosts();
+        persistDraft();
+        draftTouched = true;
+        updateDraftHint();
+      });
+    }
+  });
+}
+
+/* Toggle: show/hide zero ingredients when a flavor is active. */
+function toggleZeroIng() {
+  renderUsageTable(true);
+}
+
+/* Apply a flavor's usage object to the production form inputs + draft.
+   Used both by the Apply button in the Flavors table and by the
+   Production-form flavor dropdown. Does NOT switch tabs or show a toast
+   when called from the dropdown (user is already on the Production tab). */
+function applyFlavorUsageToForm(usageObj, flavorName, showMsg) {
+  draftUsage = Object.assign({}, usageObj || {});
+  state.prices.forEach(function (ing) {
+    if ((ing.category || 'recipe') !== 'recipe') return;
+    const input = document.querySelector('.usage-input[data-name="' + esc(ing.name) + '"]');
+    if (input) input.value = usageObj[ing.name] || 0;
+  });
+  const dateEl = $('logDate');
+  if (dateEl) dateEl.dataset.flavor = flavorName || '';
+  const sel = $('prodFlavor');
+  if (sel) sel.value = flavorName || '';
+  updateUsageCosts();
+  draftTouched = true;
+  updateDraftHint();
+  renderUsageTable(true);
+  if (showMsg) {
+    showToast('Flavor "' + esc(flavorName) + '" applied to today\'s production form.', 'success');
+  }
+}
+
+/* When flavor changes in the dropdown, apply that flavor's template. */
+$('prodFlavor').addEventListener('change', function () {
+  const name = this.value || '';
+  const dateEl = $('logDate');
+  if (dateEl) dateEl.dataset.flavor = name;
+  const flavors = state.flavors || [];
+  const f = flavors.find(function (fl) { return fl.name === name; });
+  if (f) {
+    applyFlavorUsageToForm(f.usage || {}, name);
+  } else {
+    draftUsage = {};
+    renderUsageTable(true);
+    updateDraftHint();
+  }
+});
 
 /* ---------- "Draft is auto-synced" hint ----------
    Numbers you type are captured as a draft that auto-saves on this device and
@@ -435,4 +569,5 @@ $('hourlyWage').addEventListener('change', function () {
   }
   persistDraft();
 });
+$('cancelEditBtn').addEventListener('click', cancelEditProduction);
 

@@ -45,18 +45,18 @@ const SUPABASE_ANON_KEY_wafer = 'sb_publishable_w7aR1Lrjd4ED3k5vPeXfIQ_rxSA8pMN'
    weightPerUnit: assumed grams per unit (for unit-based items, used in mix weight)
 --------------------------------------------------------- */
 const DEFAULT_PRICES = [
-  { name: 'Flour', unit: 'g', price: 4600, weightPerUnit: null, remark: '' },
-  { name: 'Tapioca Starch', unit: 'g', price: 3200, weightPerUnit: null, remark: '' },
-  { name: 'Sugar', unit: 'g', price: 2800, weightPerUnit: null, remark: '' },
-  { name: 'Local Sugar', unit: 'g', price: 6000, weightPerUnit: null, remark: '' },
-  { name: 'Palm Sugar', unit: 'g', price: 6000, weightPerUnit: null, remark: '' },
-  { name: 'Egg', unit: 'unit', price: 300, weightPerUnit: 50, remark: '1 egg ≈ 50g' },
-  { name: 'Coconut Milk', unit: 'g', price: 5000, weightPerUnit: null, remark: '' },
-  { name: 'Water', unit: 'g', price: 0, weightPerUnit: null, remark: '', stock: false },
-  { name: 'Black Sesame', unit: 'g', price: 12000, weightPerUnit: null, remark: '' },
-  { name: 'Additive Blend', unit: 'g', price: 4000, weightPerUnit: null, remark: '' },
-  { name: 'Electricity', unit: 'unit', price: 150, weightPerUnit: null, remark: 'tiered: 4 quarter rates 50/100/150/300', stock: false },
-  { name: 'Packaging', unit: 'unit', price: 4, weightPerUnit: 17.14, remark: 'per bag' }
+  { name: 'Flour', unit: 'g', price: 4600, weightPerUnit: null, remark: '', category: 'recipe' },
+  { name: 'Tapioca Starch', unit: 'g', price: 3200, weightPerUnit: null, remark: '', category: 'recipe' },
+  { name: 'Sugar', unit: 'g', price: 2800, weightPerUnit: null, remark: '', category: 'recipe' },
+  { name: 'Local Sugar', unit: 'g', price: 6000, weightPerUnit: null, remark: '', category: 'recipe' },
+  { name: 'Palm Sugar', unit: 'g', price: 6000, weightPerUnit: null, remark: '', category: 'recipe' },
+  { name: 'Egg', unit: 'unit', price: 300, weightPerUnit: 50, remark: '1 egg ≈ 50g', category: 'recipe' },
+  { name: 'Coconut Milk', unit: 'g', price: 5000, weightPerUnit: null, remark: '', category: 'recipe' },
+  { name: 'Water', unit: 'g', price: 0, weightPerUnit: null, remark: '', stock: false, category: 'recipe' },
+  { name: 'Black Sesame', unit: 'g', price: 12000, weightPerUnit: null, remark: '', category: 'recipe' },
+  { name: 'Additive Blend', unit: 'g', price: 4000, weightPerUnit: null, remark: '', category: 'recipe' },
+  { name: 'Electricity', unit: 'unit', price: 150, weightPerUnit: null, remark: 'tiered: 4 quarter rates 50/100/150/300', stock: false, category: 'cost' },
+  { name: 'Packaging', unit: 'unit', price: 4, weightPerUnit: 17.14, remark: 'per bag', category: 'cost' }
 ];
 
 /* ---------- Default Daily Usage (Phase 10, 1x batch) ---------- */

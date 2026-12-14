@@ -263,7 +263,17 @@ function saveProductionFromRun(date, pieces, bags, usage, notes, useBy, quiet) {
     }
     existing.notes = (existing.notes || '') + (notes ? (existing.notes ? ' · ' : '') + notes : '');
     if (useBy && !existing.useBy) existing.useBy = useBy;
-    if (!existing.usage || !Object.keys(existing.usage).length) existing.usage = Object.assign({}, runUsage);
+    if (!existing.usage || !Object.keys(existing.usage).length) {
+      existing.usage = Object.assign({}, runUsage);
+    } else {
+      // Merge cost articles (electricity, packaging) from pan timers into
+      // existing batch usage so they accumulate on top of recipe ingredients.
+      (state.prices || []).forEach(function (ing) {
+        if (ing.category === 'cost' && runUsage[ing.name]) {
+          existing.usage[ing.name] = (parseFloat(existing.usage[ing.name]) || 0) + parseFloat(runUsage[ing.name]);
+        }
+      });
+    }
     if (!existing.capital) existing.capital = Math.round(ingredientCostFor(existing.usage));
     // The day's batch changed — stamp it so every other device can merge this edit.
     existing.updatedAt = nowStamp;
@@ -386,6 +396,13 @@ function editProduction(id) {
   if (!p) return;
   document.getElementById('editProdId').value = id;
   $('logDate').value = p.date;
+  // Restore the flavor this batch was made from (if any).
+  const sel = $('prodFlavor');
+  if (sel) {
+    sel.value = p.flavor || '';
+    const dateEl = $('logDate');
+    if (dateEl) dateEl.dataset.flavor = p.flavor || '';
+  }
   draftUsage = Object.assign({}, p.usage || {});
   state.prices.forEach(function (ing) {
     const input = document.querySelector('.usage-input[data-name="' + ing.name + '"]');

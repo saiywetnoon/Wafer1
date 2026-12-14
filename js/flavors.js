@@ -80,7 +80,8 @@ function renderFlavors() {
     } else if (f) {
       Object.assign(editUsage, f.usage || {});
     }
-    const ingHtml = (state.prices || []).map(function (ing) {
+    const recipePrices = (state.prices || []).filter(function (ing) { return (ing.category || 'recipe') === 'recipe'; });
+    const ingHtml = recipePrices.map(function (ing) {
       const qty = editUsage[ing.name] !== undefined ? editUsage[ing.name] : 0;
       return '<tr class="border-b border-gray-800 last:border-0">' +
         '<td class="py-1 pr-2 text-xs text-gray-200">' + esc(ing.name) + '</td>' +
@@ -105,6 +106,7 @@ function renderFlavors() {
       '<th class="py-1 pr-2">Ingredient</th><th class="py-1 pr-2">Qty</th><th class="py-1 pr-2">Unit</th></tr></thead>' +
       '<tbody id="flavorUsageTable">' + ingHtml + '</tbody></table></div>' +
       '<div class="text-[10px] text-gray-500 mb-3">Leave qty at 0 for ingredients this flavor does not use.</div>' +
+      '<div class="mb-2"><button type="button" onclick="loadFlavorFromProduction()" class="w-full px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-gray-900 text-xs font-bold transition flex items-center justify-center gap-1"><i data-lucide="copy" class="w-3 h-3"></i> Load from current production mix</button></div>' +
       '<div class="flex justify-end gap-2">' +
       '<button type="button" onclick="cancelFlavorEdit()" class="px-3 py-1.5 rounded-lg bg-gray-700 hover:bg-gray-600 text-gray-300 text-xs font-bold">Cancel</button>' +
       '<button type="button" onclick="saveFlavorFromForm()" class="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">Save Flavor</button>' +
@@ -145,20 +147,8 @@ function applyFlavor(idx) {
   const flavors = state.flavors || [];
   const f = flavors[idx];
   if (!f) return;
-  draftUsage = Object.assign({}, f.usage || {});
-  state.prices.forEach(function (ing) {
-    const input = document.querySelector('.usage-input[data-name="' + ing.name + '"]');
-    if (input) input.value = f.usage[ing.name] || 0;
-  });
-  const dateEl = $('logDate');
-  if (dateEl) dateEl.dataset.flavor = f.name;
-  const sel = $('prodFlavor');
-  if (sel) sel.value = f.name;
-  updateUsageCosts();
-  draftTouched = true;
-  updateDraftHint();
+  applyFlavorUsageToForm(f.usage || {}, f.name, true);
   document.querySelector('[data-tab="log"]').click();
-  showToast('Flavor "' + esc(f.name) + '" applied to today\'s production form.', 'success');
 }
 
 /* ---------- Save / update a flavor from the inline form ---------- */
@@ -176,9 +166,12 @@ function saveFlavorFromForm() {
   if (addForm && addForm.dataset.editUsage) {
     try { Object.assign(usage, JSON.parse(addForm.dataset.editUsage)); } catch (e) {}
   }
-  // Make sure every price-list ingredient has an entry (zeros for unused).
-  state.prices.forEach(function (ing) {
-    if (!(ing.name in usage)) usage[ing.name] = 0;
+  // Flavor templates only hold RECIPE ingredients — cost articles (electricity,
+  // packaging) are overhead and are NOT part of a flavor.
+  (state.prices || []).forEach(function (ing) {
+    if ((ing.category || 'recipe') === 'recipe') {
+      if (!(ing.name in usage)) usage[ing.name] = 0;
+    }
   });
   const record = {
     id: (editIdx !== null && flavors[editIdx]) ? flavors[editIdx].id : uid(),
@@ -241,6 +234,24 @@ function cancelFlavorEdit() {
     delete addForm.dataset.editUsage;
     addForm.querySelectorAll('.flavor-ing-input').forEach(function (inp) { inp.value = 0; });
   }
+}
+
+/* ---------- Copy the current production-form mix into this flavor template ---------- */
+function loadFlavorFromProduction() {
+  const addForm = $('flavorAddForm');
+  if (!addForm) return;
+  const usage = typeof currentUsage === 'function' ? currentUsage() : {};
+  const editUsageMap = {};
+  (state.prices || []).forEach(function (ing) {
+    if ((ing.category || 'recipe') !== 'recipe') return;
+    editUsageMap[ing.name] = parseFloat(usage[ing.name]) || 0;
+  });
+  addForm.dataset.editUsage = JSON.stringify(editUsageMap);
+  // Fill the visible inputs
+  addForm.querySelectorAll('.flavor-ing-input').forEach(function (inp) {
+    inp.value = editUsageMap[inp.dataset.name] || 0;
+  });
+  showToast('Loaded current production mix into this flavor template.', 'info');
 }
 
 /* ---------- Delete a flavor ---------- */

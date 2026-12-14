@@ -245,6 +245,10 @@ tailwind.config = {
             <option value="">Choose a flavor (template)</option>
           </select>
           <p class="text-[10px] text-gray-500 mt-1">Pick a saved flavor from the Flavors Menu to pre-fill this batch's ingredients. You can still adjust quantities before saving.</p>
+          <label class="inline-flex items-center gap-1 mt-1 cursor-pointer">
+            <input type="checkbox" id="showZeroIng" class="mt-0.5" onchange="toggleZeroIng()">
+            <span class="text-[10px] text-gray-500">Show all ingredients</span>
+          </label>
         </div>
 
         <div class="flex items-center gap-2 mb-2">
@@ -263,6 +267,21 @@ tailwind.config = {
               </tr>
             </thead>
             <tbody id="usageTable"></tbody>
+          </table>
+        </div>
+
+        <!-- Production Cost Articles (electricity, packaging — overhead, not recipe ingredients) -->
+        <div id="costArticleSection" class="overflow-x-auto scrollbar-thin mb-3">
+          <table class="w-full text-xs responsive-table">
+            <thead>
+              <tr class="text-left text-gray-400 border-b border-gray-700">
+                <th class="py-1.5 pr-2">Production Cost</th>
+                <th class="py-1.5 pr-2">Today's Qty</th>
+                <th class="py-1.5 pr-2">Unit</th>
+                <th class="py-1.5 pr-2">Cost (Ks)</th>
+              </tr>
+            </thead>
+            <tbody id="costArticleTable"></tbody>
           </table>
         </div>
 
@@ -339,6 +358,9 @@ tailwind.config = {
 
         <button id="saveLogBtn" class="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-emerald-600 text-white font-bold shadow-lg shadow-emerald-500/30 hover:opacity-90 transition flex items-center justify-center gap-2">
           <i data-lucide="save" class="w-5 h-5"></i> Save Production Work
+        </button>
+        <button id="cancelEditBtn" class="hidden w-full py-3 rounded-xl bg-gray-700 hover:bg-gray-600 text-gray-300 font-bold transition flex items-center justify-center gap-2">
+          <i data-lucide="x" class="w-5 h-5"></i> Cancel Edit — Start New Batch
         </button>
         <p id="draftHint" class="text-[11px] mt-1.5" style="min-height:0"></p>
         <div class="mt-3 p-3 rounded-lg bg-gray-800/40 text-xs text-gray-400">
@@ -740,8 +762,10 @@ tailwind.config = {
             <tr class="text-left text-xs text-gray-400 border-b border-gray-700">
               <th class="py-2 pr-2">Ingredient</th>
               <th class="py-2 pr-2">Unit</th>
+              <th class="py-2 pr-2 text-right">Price / Unit</th>
               <th class="py-2 pr-2">Stock On Hand</th>
               <th class="py-2 pr-2">Low Alert</th>
+              <th class="py-2 pr-2 text-right">Stock Value</th>
               <th class="py-2 pr-2">Status</th>
               <th class="py-2">Action</th>
             </tr>
@@ -1034,6 +1058,23 @@ tailwind.config = {
               Automatically report finished batches to Production
               <span class="text-[10px] text-gray-500">— each finished pan's Rolls &amp; Bags are added to the Production panel right away.</span>
             </label>
+          </div>
+          <!-- Production cost tracking from fry timers -->
+          <div class="mt-4 pt-3 border-t border-gray-800">
+            <div class="text-xs font-bold text-gray-300 mb-2">Production costs (counted when a pan runs)</div>
+            <div class="grid grid-cols-2 gap-2">
+              <label class="block text-[11px] text-gray-400 font-semibold">
+                Electricity rate
+                <input id="panEnergyRate" type="number" min="0" step="0.01" inputmode="numeric" class="mt-1 w-full px-3 py-2 rounded-lg border border-gray-700 bg-gray-800 text-sm text-gray-100 focus:outline-none focus:ring-2 focus:ring-amber-500">
+                <span class="font-normal normal-case text-[10px] text-gray-500 block">Electricity units per second a pan runs. 1 unit per 300s (5 min) = 0.0033.</span>
+              </label>
+              <label class="block text-[11px] text-gray-400 font-semibold">
+                Packaging per bag
+                <input id="panPackagingPerBag" type="number" min="0" step="0.1" inputmode="numeric" class="mt-1 w-full px-3 py-2 rounded-lg border border-gray-700 bg-gray-800 text-sm text-gray-100 focus:outline-none focus:ring-2 focus:ring-amber-500">
+                <span class="font-normal normal-case text-[10px] text-gray-500 block">Packaging units consumed per full-set bag produced (1 = one packaging per bag).</span>
+              </label>
+            </div>
+            <span class="font-normal normal-case text-[10px] text-gray-500 block mt-1">Electricity is added by the second a pan is on; packaging is added when a pan finishes its rolls. Both flow into that day's Production cost alongside recipe ingredients.</span>
           </div>
         </div>
         <div>

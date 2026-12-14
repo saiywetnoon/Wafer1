@@ -121,6 +121,8 @@
                                // 16 rolls ÷ 5 = 3 bags (floor). Bags are counted
                                // ONLY from these full sets, never per round.
     autoReport: true,          // finished batches auto-log to the Production panel
+    panEnergyRatePerSec: 1/300,// electricity units per second of pan running
+    panPackagingPerBag: 1,     // packaging units per full-set bag produced
     panOverrides: {}           // { panId: { fold, final, rolls } } per-pan
                                // timing, rolls, all set by you
   };
@@ -232,6 +234,8 @@
       rollsPerBatch: num(s.rollsPerBatch, 1, 500, (SETTINGS_DEFAULTS.rollsPerBatch != null ? SETTINGS_DEFAULTS.rollsPerBatch : 1)),
       rollsPerBag: num(s.rollsPerBag, 1, 100, (SETTINGS_DEFAULTS.rollsPerBag || defaultRollsPerBag())),
       autoReport: s.autoReport !== false,
+      panEnergyRatePerSec: num(s.panEnergyRatePerSec, 0, 10, SETTINGS_DEFAULTS.panEnergyRatePerSec),
+      panPackagingPerBag: num(s.panPackagingPerBag, 0, 100, SETTINGS_DEFAULTS.panPackagingPerBag),
       panOverrides: overrides
     };
   }
@@ -272,6 +276,61 @@
   var ticker = null;
   var root = null;
   var baseTitle = document.title;
+
+  /* ---------- Production cost tracking from fry timers ----------   
+     Electricity is consumed by TIME while a pan runs (units per second).
+     Packaging is consumed by COUNT when a pan finishes (units per bag).
+     Both are added to the active production batch's usage so they count
+     toward the day's production cost alongside recipe ingredients. */
+  var panEnergyUnits = {};      // panId -> accumulated electricity units (time-based)
+  var panPackagingUnits = {};   // panId -> accumulated packaging units (count-based)
+  var panLastStart = {};        // panId -> wall-clock ms when the pan started running
+
+  function panEnergyRatePerSec() {
+    // 1 unit of electricity per 300 seconds (5 min) of pan running time.
+    // Override via settings.panEnergyRate if you want a different rate.
+    return (settings.panEnergyRatePerSec != null && settings.panEnergyRatePerSec > 0)
+      ? settings.panEnergyRatePerSec
+      : 1 / 300;
+  }
+  function panPackagingPerBag() {
+    return (settings.panPackagingPerBag != null && settings.panPackagingPerBag > 0)
+      ? settings.panPackagingPerBag
+      : 1;
+  }
+
+  /* Accumulate electricity for the time a pan has been running since its last
+     start timestamp. Call this whenever a pan stops or pauses. */
+  function accumulateEnergy(pan, now) {
+    var start = panLastStart[pan.id];
+    if (!pan.running || !start) return;
+    var seconds = Math.max(0, (now - start) / 1000);
+    if (seconds <= 0) return;
+    panEnergyUnits[pan.id] = (panEnergyUnits[pan.id] || 0) + seconds * panEnergyRatePerSec();
+    panLastStart[pan.id] = now;   // keep ticking from now while still running
+  }
+
+  /* When a pan finishes, convert its finished rolls into packaging units
+     (1 unit per full-set bag) and flush any remaining running energy. */
+  function flushPanCosts(pan) {
+    var now = Date.now();
+    accumulateEnergy(pan, now);
+    var rolls = runPieces[pan.id] || 0;
+    var rpb = settings.rollsPerBag || defaultRollsPerBag();
+    var bags = rpb > 0 ? Math.floor(rolls / rpb) : 0;
+    panPackagingUnits[pan.id] = (panPackagingUnits[pan.id] || 0) + (bags * panPackagingPerBag());
+  }
+
+  /* Build the cost-article usage (Electricity + Packaging) for a finished pan,
+     merged on top of the current form usage so recipe ingredients are kept. */
+  function panCostUsage(panId) {
+    var usage = {};
+    var energy = panEnergyUnits[panId] || 0;
+    if (energy > 0) usage['Electricity'] = Math.round(energy * 100) / 100;
+    var pkg = panPackagingUnits[panId] || 0;
+    if (pkg > 0) usage['Packaging'] = Math.round(pkg * 100) / 100;
+    return usage;
+  }
 
   /* ---------- Small helpers ---------- */
   function fmtTime(sec) {
@@ -371,6 +430,7 @@
     if (pan.remaining == null || pan.remaining <= 0) pan.remaining = pan.duration;
     pan.running = true;
     pan.endAt = Date.now() + pan.remaining * 1000;
+    panLastStart[pan.id] = Date.now();   // start counting electricity from now
     ensureTick();
     save();
     paintPan(pan);
@@ -379,9 +439,11 @@
 
   function pausePan(pan) {
     if (!pan.running) return;
+    accumulateEnergy(pan, Date.now());
     pan.running = false;
     pan.remaining = Math.max(0, Math.ceil((pan.endAt - Date.now()) / 1000));
     pan.endAt = 0;
+    delete panLastStart[pan.id];
     save();
     paintPan(pan);
     stopTickIfIdle();
@@ -439,16 +501,19 @@
   function tick() {
     var now = Date.now();
     pans.forEach(function (pan) {
+      // Accumulate electricity for every second this pan is running.
+      if (pan.running && panLastStart[pan.id]) {
+        accumulateEnergy(pan, now);
+      }
       if (stepPan(pan, now)) {
         triggerAlert(pan, pan.stage);   // toast + beep + save + flash + banner
       } else {
         paintPan(pan);
       }
-      // Count + auto-report a finished pan. autoReportDone is idempotent and
-      // retried while the run is still pending, so a batch restored after a
-      // refresh — or one a shortage/offline blip blocked earlier — finally
-      // lands in Production as soon as it can.
+      // When a pan reaches DONE, flush its costs (energy + packaging) into
+      // the day's production usage, then count + auto-report the rolls.
       if (pan.stage === 3 && !pan.running) {
+        flushPanCosts(pan);
         markRun(pan);
         autoReportDone(pan);   // auto-counted rolls → Production panel
       }
@@ -677,14 +742,24 @@
   function autoReportDone(pan) {
     if (!settings.autoReport || reportedRun[pan.id] || !runPieces[pan.id]) return;
     if (typeof saveProductionFromRun !== 'function') return;
+    // Merge the pan's accumulated electricity + packaging cost articles on top
+    // of the current production form usage so they count toward the day's cost.
+    var costUsage = panCostUsage(pan.id);
+    var baseUsage = currentUsage ? currentUsage() : {};
+    Object.keys(costUsage).forEach(function (k) {
+      if (costUsage[k] > 0) baseUsage[k] = (parseFloat(baseUsage[k]) || 0) + costUsage[k];
+    });
     // Report into the batch this run was made for — the production date on the
     // form when it finished — NOT the wall-clock day "now", which after 0:00
     // would open a brand-new production row and abandon the batch in progress.
-    var ok = saveProductionFromRun(runDates[pan.id] || activeProductionDate(), runPieces[pan.id], null, undefined, undefined, undefined, true);
+    var ok = saveProductionFromRun(runDates[pan.id] || activeProductionDate(), runPieces[pan.id], null, baseUsage, undefined, undefined, true);
     if (ok) {
       runPieces[pan.id] = 0;
       reportedRun[pan.id] = true;
       delete runDates[pan.id];
+      // Clear the flushed costs so they aren't double-counted on a re-report.
+      panEnergyUnits[pan.id] = 0;
+      panPackagingUnits[pan.id] = 0;
     }
   }
   function renderRunSummary() {
@@ -758,11 +833,19 @@
     pans.forEach(function (pan) {
       const pcs = runPieces[pan.id] || 0;
       if (!pcs) return;
-      const ok = saveProductionFromRun(runDates[pan.id] || activeProductionDate(), pcs, null, undefined, (g('logNotes') ? g('logNotes').value : ''), undefined);
+      // Merge the pan's accumulated electricity + packaging cost articles.
+      var costUsage = panCostUsage(pan.id);
+      var baseUsage = currentUsage ? currentUsage() : {};
+      Object.keys(costUsage).forEach(function (k) {
+        if (costUsage[k] > 0) baseUsage[k] = (parseFloat(baseUsage[k]) || 0) + costUsage[k];
+      });
+      const ok = saveProductionFromRun(runDates[pan.id] || activeProductionDate(), pcs, null, baseUsage, (g('logNotes') ? g('logNotes').value : ''), undefined);
       if (ok) {
         runPieces[pan.id] = 0;
         reportedRun[pan.id] = true;
         delete runDates[pan.id];
+        panEnergyUnits[pan.id] = 0;
+        panPackagingUnits[pan.id] = 0;
         savedAny = true;
       }
     });
@@ -900,6 +983,8 @@
     if (g('panRollsDefault')) g('panRollsDefault').value = settings.rollsPerBatch;
     if (g('panRollsPerBag')) g('panRollsPerBag').value = settings.rollsPerBag;
     if (g('panOptAutoReport')) g('panOptAutoReport').checked = settings.autoReport;
+    if (g('panEnergyRate')) g('panEnergyRate').value = settings.panEnergyRatePerSec;
+    if (g('panPackagingPerBag')) g('panPackagingPerBag').value = settings.panPackagingPerBag;
     renderPanOverrideRows();
     updateTotalReadout();
     updateVolumeReadout();
@@ -952,6 +1037,8 @@
       rollsPerBatch: g('panRollsDefault') ? g('panRollsDefault').value : undefined,
       rollsPerBag: g('panRollsPerBag') ? g('panRollsPerBag').value : undefined,
       autoReport: g('panOptAutoReport') ? g('panOptAutoReport').checked : undefined,
+      panEnergyRatePerSec: g('panEnergyRate') ? g('panEnergyRate').value : undefined,
+      panPackagingPerBag: g('panPackagingPerBag') ? g('panPackagingPerBag').value : undefined,
       panOverrides: overrides
     });
   }

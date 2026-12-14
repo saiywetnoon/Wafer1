@@ -55,13 +55,19 @@ function renderInventory() {
     const status = stock <= 0 ? '<span class="text-red-400 font-bold">OUT</span>'
       : stock <= item.lowAlert ? '<span class="text-amber-400 font-bold">LOW</span>'
       : '<span class="text-emerald-400">OK</span>';
+    const cat = ing.category || 'recipe';
+    const catLabel = cat === 'cost' ? '<span class="text-xs text-gray-500 uppercase tracking-wide">cost</span>' : '<span class="text-xs text-amber-400 uppercase tracking-wide">recipe</span>';
+    const price = parseFloat(ing.price) || 0;
+    const stockValue = stock * price;
     if (stock <= item.lowAlert) lowItems.push(ing.name + ' (' + fmt(stock) + ' ' + unit + ')');
     return '<tr class="border-b border-gray-800">' +
-      '<td class="py-2 pr-2 font-medium">' + esc(ing.name) + '</td>' +
+      '<td class="py-2 pr-2 font-medium">' + esc(ing.name) + ' ' + catLabel + '</td>' +
       '<td class="py-2 pr-2 text-gray-500">' + unit + '</td>' +
+      '<td class="py-2 pr-2 text-right text-xs text-gray-400 tabular-nums">' + fmtKs(price) + '</td>' +
       '<td class="py-2 pr-2"><input type="number" min="0" step="0.01" value="' + esc(stock) + '" data-name="' + esc(ing.name) + '" class="stock-input w-24 px-1.5 py-1 rounded border border-gray-700 bg-gray-800 text-xs text-right focus:outline-none focus:ring-1 focus:ring-amber-500"></td>' +
       '<td class="py-2 pr-2"><input type="number" min="0" step="0.01" value="' + esc(item.lowAlert) + '" data-name="' + esc(ing.name) + '" class="low-input w-20 px-1.5 py-1 rounded border border-gray-700 bg-gray-800 text-xs text-right focus:outline-none focus:ring-1 focus:ring-amber-500"></td>' +
       '<td class="py-2 pr-2">' + status + '</td>' +
+      '<td class="py-2 pr-2 text-right text-emerald-400 tabular-nums">' + fmtKs(Math.round(stockValue)) + '</td>' +
       '<td class="py-2"><div class="flex gap-2">' +
       '<button data-add-stock="' + esc(ing.name) + '" class="add-stock-btn text-emerald-500 hover:text-emerald-400" title="Add stock"><i data-lucide="plus" class="w-3.5 h-3.5"></i></button>' +
       '<button data-remove-stock="' + esc(ing.name) + '" class="remove-stock-btn text-red-500 hover:text-red-400" title="Remove from stock"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>' +
