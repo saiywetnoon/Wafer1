@@ -552,73 +552,88 @@ function updateLive() {
    No overlap with scaleRecipe() (tools.js): this scales the
    CURRENT live mix on the Production form, not a saved recipe.
    ============================================================ */
-function scaleToTarget(targetQty, mode) {
-  mode = (mode === 'bags') ? 'bags' : 'rolls';
-  const rpb = productionRollsPerBag();                       // ledger.js — full-set packing rule
-  const targetRolls = (mode === 'bags')
-    ? Math.max(0, Math.round(parseFloat(targetQty) || 0)) * rpb
-    : Math.max(0, Math.round(parseFloat(targetQty) || 0));
-  if (targetRolls <= 0) { showToast('Enter a valid number of rolls or bags.', 'error'); return null; }
+/* Default grams per roll used when neither a measured weight-per-roll nor
+   production history exists. Lets scaling work from the very first batch. */
+const DEFAULT_WEIGHT_PER_ROLL = 20;
 
-  // Current expected rolls from the mix already on the form.
-  const usage = currentUsage();
-  const mixWeight = totalUsageWeightGrams(usage);
-  const wPerRoll = parseFloat($('logWeightPerRoll').value) || 0;
-  const wprUsed = wPerRoll || recentWeightPerRoll() || 0;
-  const expectedRolls = (wprUsed > 0) ? Math.floor(mixWeight / wprUsed) : 0;
-  if (expectedRolls <= 0) {
-    showToast('Cannot scale yet — enter ingredient quantities (or a weight-per-roll) so the expected roll count can be worked out.', 'error');
+function scaleToTarget(targetQty, mode) {
+  try {
+    mode = (mode === 'bags') ? 'bags' : 'rolls';
+    const rpb = productionRollsPerBag();                       // ledger.js — full-set packing rule
+    const targetRolls = (mode === 'bags')
+      ? Math.max(0, Math.round(parseFloat(targetQty) || 0)) * rpb
+      : Math.max(0, Math.round(parseFloat(targetQty) || 0));
+    if (targetRolls <= 0) { showToast('Enter a valid number of rolls or bags.', 'error'); return null; }
+
+    // Current expected rolls from the mix already on the form.
+    const usage = currentUsage();
+    const mixWeight = totalUsageWeightGrams(usage);
+    const wPerRoll = parseFloat($('logWeightPerRoll').value) || 0;
+    const wprUsed = wPerRoll || recentWeightPerRoll() || DEFAULT_WEIGHT_PER_ROLL;
+    const expectedRolls = (wprUsed > 0) ? Math.floor(mixWeight / wprUsed) : 0;
+    if (expectedRolls <= 0) {
+      showToast('Cannot scale yet — enter ingredient quantities so the expected roll count can be worked out.', 'error');
+      return null;
+    }
+
+    const factor = targetRolls / expectedRolls;
+    const scaled = {};
+    if (state && state.prices) {
+      state.prices.forEach(function (ing) {
+        scaled[ing.name] = Math.round((parseFloat(usage[ing.name]) || 0) * factor);
+      });
+    }
+
+    // Frying-pan section: packaging + heating come from PanTimers settings.
+    const pan = (typeof window.PanTimers === 'object' && typeof window.PanTimers.getSettings === 'function')
+      ? window.PanTimers.getSettings() : {};
+    const panRollsPerBatch = (parseFloat(pan.rollsPerBatch) > 0) ? parseFloat(pan.rollsPerBatch) : 1;
+    const panPackPerBag = (parseFloat(pan.panPackagingPerBag) > 0) ? parseFloat(pan.panPackagingPerBag) : 1;
+    const panEnergy = (parseFloat(pan.panEnergyRatePerSec) > 0) ? parseFloat(pan.panEnergyRatePerSec) : 1 / 300;
+    const fold = parseFloat(pan.fold) || 50;
+    const fin = parseFloat(pan.final) || 20;
+    const heatSec = fold + fin;
+
+    const bags = deriveBagsFromPieces(targetRolls);            // ledger.js — full sets only
+    const packagingUnits = bags * panPackPerBag;
+    const rounds = Math.ceil(targetRolls / panRollsPerBatch);
+    const heatingSeconds = rounds * heatSec;
+    const electricityUnits = heatingSeconds * panEnergy;
+
+    // Apply scaled quantities to the live form + draft.
+    draftUsage = scaled;
+    if (state && state.prices) {
+      state.prices.forEach(function (ing) {
+        const input = document.querySelector('.usage-input[data-name="' + esc(ing.name) + '"]');
+        if (input) input.value = scaled[ing.name] || 0;
+      });
+    }
+    if ($('logPieces')) $('logPieces').value = targetRolls;
+    if ($('logBagsProduced')) {
+      $('logBagsProduced').value = bags;
+      if (typeof $('logBagsProduced').setAttribute === 'function') $('logBagsProduced').setAttribute('data-calc', '0'); // user-chosen target = manual
+    }
+    draftTouched = true;
+    if (typeof updateUsageCosts === 'function') updateUsageCosts();
+    if (typeof persistDraft === 'function') persistDraft();
+    if (typeof updateDraftHint === 'function') updateDraftHint();
+
+    const msg = 'Scaled ingredients to ' + fmt(targetRolls) + ' roll' + (targetRolls === 1 ? '' : 's') +
+      ' → ' + fmt(bags) + ' bag' + (bags === 1 ? '' : 's') + ' (full sets of ' + rpb + ')' +
+      ' · ≈ ' + fmt(packagingUnits) + ' packaging units' +
+      ' · ' + fmt(heatingSeconds) + ' s heating (' + fmt(rounds) + ' pan round' + (rounds === 1 ? '' : 's') + ')' +
+      ' · ≈ ' + fmt(Math.round(electricityUnits * 100) / 100) + ' electricity units' +
+      (wprUsed === DEFAULT_WEIGHT_PER_ROLL ? ' (est. 20g/roll)' : '');
+    showToast(msg, 'info');
+    return {
+      mode: mode, targetQty: targetQty, targetRolls: targetRolls, factor: factor,
+      scaled: scaled, expectedRolls: expectedRolls, bags: bags, packagingUnits: packagingUnits,
+      rounds: rounds, heatingSeconds: heatingSeconds, electricityUnits: electricityUnits
+    };
+  } catch (e) {
+    showToast('Scale failed: ' + String(e && e.message ? e.message : e), 'error');
     return null;
   }
-
-  const factor = targetRolls / expectedRolls;
-  const scaled = {};
-  state.prices.forEach(function (ing) {
-    scaled[ing.name] = Math.round((parseFloat(usage[ing.name]) || 0) * factor);
-  });
-
-  // Frying-pan section: packaging + heating come from PanTimers settings.
-  const pan = (typeof window.PanTimers === 'object' && typeof window.PanTimers.getSettings === 'function')
-    ? window.PanTimers.getSettings() : {};
-  const panRpb = (parseFloat(pan.rollsPerBag) > 0) ? parseFloat(pan.rollsPerBag) : rpb;
-  const panRollsPerBatch = (parseFloat(pan.rollsPerBatch) > 0) ? parseFloat(pan.rollsPerBatch) : 1;
-  const panPackPerBag = (parseFloat(pan.panPackagingPerBag) > 0) ? parseFloat(pan.panPackagingPerBag) : 1;
-  const panEnergy = (parseFloat(pan.panEnergyRatePerSec) > 0) ? parseFloat(pan.panEnergyRatePerSec) : 1 / 300;
-  const fold = parseFloat(pan.fold) || 50;
-  const fin = parseFloat(pan.final) || 20;
-  const heatSec = fold + fin;
-
-  const bags = deriveBagsFromPieces(targetRolls);            // ledger.js — full sets only
-  const packagingUnits = bags * panPackPerBag;
-  const rounds = Math.ceil(targetRolls / panRollsPerBatch);
-  const heatingSeconds = rounds * heatSec;
-  const electricityUnits = heatingSeconds * panEnergy;
-
-  // Apply scaled quantities to the live form + draft.
-  draftUsage = scaled;
-  state.prices.forEach(function (ing) {
-    const input = document.querySelector('.usage-input[data-name="' + esc(ing.name) + '"]');
-    if (input) input.value = scaled[ing.name] || 0;
-  });
-  $('logPieces').value = targetRolls;
-  $('logBagsProduced').value = bags;
-  if (typeof $('logBagsProduced').setAttribute === 'function') $('logBagsProduced').setAttribute('data-calc', '0'); // user-chosen target = manual
-  draftTouched = true;
-  updateUsageCosts();
-  persistDraft();
-  updateDraftHint();
-
-  const msg = 'Scaled ingredients to ' + fmt(targetRolls) + ' roll' + (targetRolls === 1 ? '' : 's') +
-    ' → ' + fmt(bags) + ' bag' + (bags === 1 ? '' : 's') + ' (full sets of ' + rpb + ')' +
-    ' · ≈ ' + fmt(packagingUnits) + ' packaging units' +
-    ' · ' + fmt(heatingSeconds) + ' s heating (' + fmt(rounds) + ' pan round' + (rounds === 1 ? '' : 's') + ')' +
-    ' · ≈ ' + fmt(Math.round(electricityUnits * 100) / 100) + ' electricity units';
-  showToast(msg, 'info');
-  return {
-    mode: mode, targetQty: targetQty, targetRolls: targetRolls, factor: factor,
-    scaled: scaled, expectedRolls: expectedRolls, bags: bags, packagingUnits: packagingUnits,
-    rounds: rounds, heatingSeconds: heatingSeconds, electricityUnits: electricityUnits
-  };
 }
 
 ['logBagsProduced', 'logPieces', 'logWeightPerRoll', 'logNotes', 'logLabor', 'hourlyWage', 'additionalCost', 'logRollsPerBag', 'logUseBy'].forEach(function (id) {
