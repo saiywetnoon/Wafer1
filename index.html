@@ -295,6 +295,35 @@ tailwind.config = {
           <div class="flex justify-between border-t border-gray-700 pt-1.5"><span class="font-semibold">Total Capital Today</span><span id="totalCapital" class="font-bold text-amber-400">0 Ks</span></div>
         </div>
 
+        <!-- Scale today's ingredient mix to a target roll / bag count.
+             Packaging + heating are derived from the Fry Timers (pan) section. -->
+        <div class="p-3 rounded-xl border border-dashed border-emerald-700/40 bg-emerald-500/5 mb-4">
+          <div class="flex items-center justify-between mb-2">
+            <span class="px-2 py-0.5 rounded-full bg-emerald-500 text-gray-900 text-[10px] font-extrabold">SCALE</span>
+            <span class="text-[11px] font-bold text-emerald-300">Adjust ingredients to a target</span>
+          </div>
+          <div class="grid grid-cols-2 gap-3 mb-2">
+            <div>
+              <label class="text-xs font-semibold text-gray-400 block mb-1">Target</label>
+              <select id="scaleTargetMode" class="mt-1 w-full px-3 py-2 rounded-lg border border-gray-700 bg-gray-800 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                <option value="rolls">Rolls</option>
+                <option value="bags">Bags</option>
+              </select>
+            </div>
+            <div>
+              <label class="text-xs font-semibold text-gray-400 block mb-1">Quantity</label>
+              <input id="scaleTargetQty" type="number" min="0" step="1" placeholder="e.g. 20 rolls / 4 bags" class="mt-1 w-full px-3 py-2 rounded-lg border border-gray-700 bg-gray-800/60 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+            </div>
+          </div>
+          <div class="flex gap-2 mb-2">
+            <button id="scaleTargetBtn" class="px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition flex items-center gap-2">
+              <i data-lucide="scale" class="w-3.5 h-3.5"></i> Adjust ingredients
+            </button>
+            <p id="scaleTargetReadout" class="text-[10px] text-gray-400 self-center flex-1">Pick rolls or bags, then adjust.</p>
+          </div>
+          <p class="text-[10px] text-gray-500">Ingredient quantities scale by the same ratio. Bags use full sets only. Packaging units + heating time come from ⚙ Fry Timers settings (rolls/batch, fold+final, electricity rate, packaging per bag).</p>
+        </div>
+
         <div class="p-2.5 rounded-xl border border-dashed border-amber-700/40 bg-amber-500/5 mb-4">
           <div class="flex items-center gap-2 mb-2 px-1">
             <span class="px-2 py-0.5 rounded-full bg-amber-500 text-gray-900 text-[10px] font-extrabold">STEP 2</span>
