@@ -283,6 +283,33 @@ function renderUsageTable(force) {
   wireResponsiveTables();
 }
 
+/* ---------- Auto-calculated electricity from pan heating settings ----------
+   OR algorithm: user can type electricity manually, OR it is calculated from
+   the frying-pan section. 1 kWh = 1 unit.
+   Units = panCount × (fold + final seconds) × energyRatePerSec.
+   Default rate = 1 unit per 300s (5 min) per pan → 2 pans running 70s = 2 × 70 × (1/300) ≈ 0.47 units. */
+function calcAutoElectricityUnits() {
+  try {
+    const pan = (typeof window.PanTimers === 'object' && typeof window.PanTimers.getSettings === 'function')
+      ? window.PanTimers.getSettings() : {};
+    const panCount = Math.max(1, parseInt(pan.panCount, 10) || 3);
+    const fold = parseFloat(pan.fold) || 50;
+    const fin = parseFloat(pan.final) || 20;
+    const heatSec = fold + fin;                       // seconds one pan is on per batch
+    const rate = parseFloat(pan.panEnergyRatePerSec) > 0
+      ? parseFloat(pan.panEnergyRatePerSec)
+      : 1 / 300;                                      // units per second per pan (1 kWh = 1 unit)
+    return panCount * heatSec * rate;                 // total units for this batch
+  } catch (e) { return 0; }
+}
+
+/* Electricity input mode: 'auto' = calculated from pan timers; 'manual' = user typed. */
+function electricityMode() {
+  try {
+    return (state && state.settings && state.settings.electricityMode) || 'auto';
+  } catch (e) { return 'auto'; }
+}
+
 /* ---------- Production Cost Articles (electricity, packaging) ----------
    These are NOT recipe ingredients — they are overhead costs. They are shown
    in their own article and are always included in the daily production cost. */
@@ -291,9 +318,31 @@ function renderCostArticleTable() {
   if (!tbody) return;
   const usage = currentUsage();
   const costIng = (state.prices || []).filter(function (ing) { return ing.category === 'cost'; });
+  const autoElec = calcAutoElectricityUnits();
+  const elecMode = electricityMode();
   tbody.innerHTML = costIng.map(function (ing) {
     const qty = usage[ing.name] !== undefined ? usage[ing.name] : 0;
     const cost = ingredientCostSingle(ing, qty);
+    if (ing.name === 'Electricity') {
+      // Electricity: OR algorithm — auto from pan timers OR manual entry
+      const autoVal = Math.round(autoElec * 100) / 100;
+      const showVal = elecMode === 'auto' ? autoVal : qty;
+      const readonly = elecMode === 'auto' ? ' readonly' : '';
+      return '<tr class="border-b border-gray-800 bg-gray-900/40">' +
+        '<td class="py-1.5 pr-2 font-medium text-amber-300">' + esc(ing.name) + '</td>' +
+        '<td class="py-1.5 pr-2"><input type="number" min="0" step="0.01" value="' + esc(showVal) + '" data-name="' + esc(ing.name) + '" class="usage-input w-20 px-1.5 py-1 rounded border border-gray-700 bg-gray-800 text-xs text-right focus:outline-none focus:ring-1 focus:ring-amber-500"' + readonly + '></td>' +
+        '<td class="py-1.5 pr-2 text-gray-500">units</td>' +
+        '<td class="py-1.5 text-amber-400 font-semibold">' + fmtKs(cost) + '</td>' +
+        '<td class="py-1.5 pr-2 text-[10px] text-gray-500">' +
+          (elecMode === 'auto'
+            ? '<span class="text-emerald-400">Auto: ' + fmt(autoVal) + ' units</span> · ' +
+              '<button data-elec-mode="manual" class="text-xs text-amber-400 hover:text-amber-300 underline hover:decoration">Manual</button>'
+            : '<span class="text-amber-400">Manual</span> · ' +
+              '<button data-elec-mode="auto" class="text-xs text-emerald-400 hover:text-emerald-300 underline hover:decoration">Auto from pans</button>' +
+              '<span class="text-gray-600"> (≈ ' + fmt(autoVal) + ' units)</span>')
+        + '</td>' +
+        '</tr>';
+    }
     return '<tr class="border-b border-gray-800 bg-gray-900/40">' +
       '<td class="py-1.5 pr-2 font-medium text-amber-300">' + esc(ing.name) + '</td>' +
       '<td class="py-1.5 pr-2"><input type="number" min="0" step="0.01" value="' + esc(qty) + '" data-name="' + esc(ing.name) + '" class="usage-input w-20 px-1.5 py-1 rounded border border-gray-700 bg-gray-800 text-xs text-right focus:outline-none focus:ring-1 focus:ring-amber-500"></td>' +
@@ -309,12 +358,35 @@ function renderCostArticleTable() {
       inp.addEventListener('input', function () {
         const v = parseFloat(inp.value);
         draftUsage[inp.dataset.name] = !isNaN(v) && v >= 0 ? v : 0;
+        if (ing.name === 'Electricity') {
+          state.settings = state.settings || {};
+          state.settings.electricityMode = 'manual';
+        }
         updateUsageCosts();
         persistDraft();
         draftTouched = true;
         updateDraftHint();
       });
     }
+  });
+  // wire mode toggle buttons
+  tbody.querySelectorAll('[data-elec-mode]').forEach(function (btn) {
+    if (btn.dataset.elecWired) return;
+    btn.dataset.elecWired = '1';
+    btn.addEventListener('click', function () {
+      var m = btn.getAttribute('data-elec-mode');
+      state.settings = state.settings || {};
+      state.settings.electricityMode = m;
+      if (m === 'auto') {
+        draftUsage['Electricity'] = Math.round(calcAutoElectricityUnits() * 100) / 100;
+      }
+      updateUsageCosts();
+      persistDraft();
+      draftTouched = true;
+      updateDraftHint();
+      renderCostArticleTable();
+      showToast('Electricity set to ' + (m === 'auto' ? 'auto from pan timers' : 'manual entry'), 'info');
+    });
   });
 }
 
@@ -602,6 +674,12 @@ function scaleToTarget(targetQty, mode) {
 
     // Apply scaled quantities to the live form + draft.
     draftUsage = scaled;
+    // Respect electricity OR algorithm: if user chose manual entry, keep their typed value.
+    if (electricityMode() === 'manual') {
+      draftUsage['Electricity'] = parseFloat(usage['Electricity']) || 0;
+    } else {
+      draftUsage['Electricity'] = Math.round(electricityUnits * 100) / 100;
+    }
     if (state && state.prices) {
       state.prices.forEach(function (ing) {
         const input = document.querySelector('.usage-input[data-name="' + esc(ing.name) + '"]');
@@ -623,6 +701,7 @@ function scaleToTarget(targetQty, mode) {
       ' · ≈ ' + fmt(packagingUnits) + ' packaging units' +
       ' · ' + fmt(heatingSeconds) + ' s heating (' + fmt(rounds) + ' pan round' + (rounds === 1 ? '' : 's') + ')' +
       ' · ≈ ' + fmt(Math.round(electricityUnits * 100) / 100) + ' electricity units' +
+      (electricityMode() === 'manual' ? ' (electricity kept manual)' : '') +
       (wprUsed === DEFAULT_WEIGHT_PER_ROLL ? ' (est. 20g/roll)' : '');
     showToast(msg, 'info');
     return {
